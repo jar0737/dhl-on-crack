@@ -1,11 +1,14 @@
 
 import { useEffect, useState } from "react";
+import PackageMap from "./PackageMap.jsx";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
 
 export default function App() {
   const [apiStatus, setApiStatus] = useState("Checking...");
   const [packages, setPackages] = useState([]);
+  const [tracks, setTracks] = useState({});
+  const [selectedId, setSelectedId] = useState(null);
 
   useEffect(() => {
     fetch(`${API_BASE}/health`)
@@ -21,7 +24,16 @@ export default function App() {
         if (!response.ok) throw new Error("Could not load packages");
         return response.json();
       })
-      .then(setPackages)
+      .then(async (items) => {
+        setPackages(items);
+        const entries = await Promise.all(items.map((item) =>
+          fetch(`${API_BASE}/api/tracking/${item.id}/locations`)
+            .then((response) => (response.ok ? response.json() : []))
+            .then((locations) => [item.id, locations])
+            .catch(() => [item.id, []])
+        ));
+        setTracks(Object.fromEntries(entries));
+      })
       .catch(() => setPackages([]));
   }, []);
 
@@ -50,17 +62,25 @@ export default function App() {
         ) : (
           <ul className="package-list">
             {packages.map((item) => <li key={item.id}>
-              <div><strong>{item.tracking_number}</strong><p>{item.description || "No description"}</p></div>
-              <span className="package-status">{item.status}</span>
+              <button type="button" className={`package-row ${item.id === selectedId ? "selected" : ""}`}
+                aria-pressed={item.id === selectedId}
+                onClick={() => setSelectedId(item.id === selectedId ? null : item.id)}>
+                <div>
+                  <strong>{item.tracking_number}</strong>
+                  <p>{item.description || "No description"} · {tracks[item.id]?.length ?? 0} GPS points</p>
+                </div>
+                <span className="package-status">{item.status}</span>
+              </button>
             </li>)}
           </ul>
         )}
       </section>
-      <section className="map-placeholder">
-        <div className="map-grid" />
-        <div className="map-message"><span className="map-pin">⌖</span>
-          <h3>Geospatial map coming next</h3><p>We will add Leaflet and plot package coordinates here.</p>
+      <section className="panel map-panel">
+        <div className="section-heading">
+          <div><p className="eyebrow">LIVE MAP</p><h2>Package locations</h2></div>
+          <span className="count">{selectedId ? "Showing route · click again to clear" : "Select a package to see its route"}</span>
         </div>
+        <PackageMap packages={packages} tracks={tracks} selectedId={selectedId} onSelect={setSelectedId} />
       </section>
     </main>
   );
