@@ -13,9 +13,19 @@ async function errorMessage(response) {
   return `Request failed (${response.status})`;
 }
 
-function NewPackageForm({ onCreated }) {
+const STATUS_LABELS = {
+  CREATED: "Created",
+  PICKED_UP: "Picked up",
+  IN_TRANSIT: "In transit",
+  AT_HUB: "At hub",
+  DELIVERED: "Delivered",
+};
+
+function NewPackageForm({ cities, onCreated }) {
   const [trackingNumber, setTrackingNumber] = useState("");
   const [description, setDescription] = useState("");
+  const [origin, setOrigin] = useState("");
+  const [destination, setDestination] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -30,12 +40,16 @@ function NewPackageForm({ onCreated }) {
         body: JSON.stringify({
           tracking_number: trackingNumber.trim(),
           description: description.trim() || null,
+          origin,
+          destination,
         }),
       });
       if (!response.ok) throw new Error(await errorMessage(response));
       onCreated(await response.json());
       setTrackingNumber("");
       setDescription("");
+      setOrigin("");
+      setDestination("");
     } catch (err) {
       setError(err.message === "Failed to fetch" ? "Could not reach the API" : err.message);
     } finally {
@@ -55,6 +69,23 @@ function NewPackageForm({ onCreated }) {
         <input value={description} onChange={(e) => setDescription(e.target.value)}
           placeholder="e.g. Books for Anna" maxLength={255} />
       </label>
+      <label>
+        <span>From</span>
+        <select value={origin} required onChange={(e) => {
+          setOrigin(e.target.value);
+          if (e.target.value === destination) setDestination("");
+        }}>
+          <option value="" disabled>Choose city</option>
+          {cities.map((c) => <option key={c} value={c}>{c}</option>)}
+        </select>
+      </label>
+      <label>
+        <span>To</span>
+        <select value={destination} onChange={(e) => setDestination(e.target.value)} required>
+          <option value="" disabled>Choose city</option>
+          {cities.filter((c) => c !== origin).map((c) => <option key={c} value={c}>{c}</option>)}
+        </select>
+      </label>
       <button type="submit" className="btn-primary" disabled={saving}>
         {saving ? "Adding…" : "Add package"}
       </button>
@@ -70,6 +101,7 @@ export default function App() {
   const [selectedId, setSelectedId] = useState(null);
   const [simulatingId, setSimulatingId] = useState(null);
   const [simulateError, setSimulateError] = useState("");
+  const [cities, setCities] = useState([]);
 
   useEffect(() => {
     fetch(`${API_BASE}/health`)
@@ -79,6 +111,11 @@ export default function App() {
       })
       .then((data) => setApiStatus(data.status))
       .catch(() => setApiStatus("Unavailable"));
+
+    fetch(`${API_BASE}/api/cities`)
+      .then((response) => (response.ok ? response.json() : []))
+      .then(setCities)
+      .catch(() => setCities([]));
 
     fetch(`${API_BASE}/api/packages`)
       .then((response) => {
@@ -110,10 +147,9 @@ export default function App() {
     try {
       const response = await fetch(`${API_BASE}/api/tracking/${pkg.id}/simulate`, { method: "POST" });
       if (!response.ok) throw new Error(await errorMessage(response));
-      const location = await response.json();
+      const { package: updated, location } = await response.json();
       setTracks((current) => ({ ...current, [pkg.id]: [...(current[pkg.id] ?? []), location] }));
-      // The backend marks a package IN_TRANSIT once it has a GPS fix.
-      setPackages((current) => current.map((p) => (p.id === pkg.id ? { ...p, status: "IN_TRANSIT" } : p)));
+      setPackages((current) => current.map((p) => (p.id === pkg.id ? updated : p)));
       setSelectedId(pkg.id);
     } catch (err) {
       setSimulateError(`${pkg.tracking_number}: ${err.message === "Failed to fetch" ? "could not reach the API" : err.message}`);
@@ -132,14 +168,14 @@ export default function App() {
       <section className="intro">
         <p className="eyebrow">SHIPMENT OVERVIEW</p>
         <h2>Track packages in one place.</h2>
-        <p>Add a package, simulate GPS updates and follow its route on the map.</p>
+        <p>Send a package between German cities, simulate GPS updates and follow it through the sorting hubs on the map.</p>
       </section>
       <section className="panel">
         <div className="section-heading">
           <div><p className="eyebrow">YOUR SHIPMENTS</p><h2>Packages</h2></div>
           <span className="count">{packages.length} total</span>
         </div>
-        <NewPackageForm onCreated={handleCreated} />
+        <NewPackageForm cities={cities} onCreated={handleCreated} />
         {simulateError && <p className="form-error" role="alert">{simulateError}</p>}
         {packages.length === 0 ? (
           <div className="empty-state">
@@ -150,20 +186,25 @@ export default function App() {
           <ul className="package-list">
             {packages.map((item) => {
               const isSelected = item.id === selectedId;
-              const points = tracks[item.id]?.length ?? 0;
+              const delivered = item.status === "DELIVERED";
+              const percent = Math.min(100, Math.round((item.route_progress_km / item.route_length_km) * 100));
               return (
                 <li key={item.id} className={isSelected ? "selected" : ""}>
                   <button type="button" className="package-row" aria-pressed={isSelected}
                     onClick={() => setSelectedId(isSelected ? null : item.id)}>
-                    <div>
+                    <div className="package-info">
                       <strong>{item.tracking_number}</strong>
-                      <p>{item.description || "No description"} · {points} GPS {points === 1 ? "point" : "points"}</p>
+                      <p>{item.origin} → {item.destination}{item.description ? ` · ${item.description}` : ""}</p>
+                      <div className="progress" title={`${Math.round(item.route_progress_km)} of ${Math.round(item.route_length_km)} km`}>
+                        <div className="progress-bar" style={{ width: `${percent}%` }} />
+                      </div>
+                      <p className="progress-label">{Math.round(item.route_progress_km)} / {Math.round(item.route_length_km)} km</p>
                     </div>
-                    <span className="package-status">{item.status}</span>
+                    <span className={`package-status status-${item.status.toLowerCase()}`}>{STATUS_LABELS[item.status] ?? item.status}</span>
                   </button>
-                  <button type="button" className="btn-secondary" disabled={simulatingId === item.id}
+                  <button type="button" className="btn-secondary" disabled={delivered || simulatingId === item.id}
                     onClick={() => simulate(item)}>
-                    {simulatingId === item.id ? "Simulating…" : "Simulate GPS"}
+                    {delivered ? "Delivered" : simulatingId === item.id ? "Simulating…" : "Simulate GPS"}
                   </button>
                 </li>
               );

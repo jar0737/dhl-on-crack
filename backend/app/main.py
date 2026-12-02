@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import packages, tracking
+from app.api.routes import cities, packages, tracking
 from app.core.config import settings
 from app.core.database import Base, engine
 from app.models import location, package  # noqa: F401 - register models
@@ -25,6 +25,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(cities.router, prefix="/api/cities", tags=["cities"])
 app.include_router(packages.router, prefix="/api/packages", tags=["packages"])
 app.include_router(tracking.router, prefix="/api/tracking", tags=["tracking"])
 
