@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models.package import Package
 from app.schemas.package import PackageCreate, PackageRead
+from app.services.events import Event, broker
 
 router = APIRouter()
 
@@ -23,4 +24,6 @@ def create_package(payload: PackageCreate, db: Session = Depends(get_db)):
     db.add(new_package)
     db.commit()
     db.refresh(new_package)
-    return new_package
+    result = PackageRead.model_validate(new_package)
+    broker.publish(Event("package", result))
+    return result

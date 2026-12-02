@@ -25,7 +25,7 @@ python -m venv .venv
 pip install -r requirements.txt
 copy .env.example .env
 alembic upgrade head
-uvicorn app.main:app --reload
+uvicorn app.main:app --reload --timeout-graceful-shutdown 2
 ```
 API: http://localhost:8000 | Swagger: http://localhost:8000/docs
 
@@ -44,6 +44,8 @@ UI: http://localhost:5173
 - `POST /api/packages`
 - `GET /api/tracking/{package_id}/locations`
 - `POST /api/tracking/{package_id}/simulate` — records the next GPS fix
+- `GET /api/simulation`, `PUT /api/simulation` `{"running": true}` — auto-simulation state / start / pause
+- `GET /api/events` — live updates as Server-Sent Events (`package`, `location`, `simulation`)
 
 Example package:
 ```json
@@ -56,6 +58,14 @@ destination → destination city (`backend/app/services/routing_service.py`).
 Each simulate call moves the package up to 50 km along that path and stops exactly at
 every hub. Status goes `CREATED → PICKED_UP → IN_TRANSIT / AT_HUB → DELIVERED`.
 Legs are straight lines between waypoints, not real roads.
+
+**Auto-simulation:** "Start auto-simulation" in the UI moves every undelivered package one
+step every 2 seconds (`SIMULATION_INTERVAL_SECONDS`; set `SIMULATION_AUTOSTART=true` to start it
+with the server). Every change is pushed to all open browser tabs over `/api/events`, so the
+map updates live. The broker is in-process: run a single uvicorn worker.
+
+`--timeout-graceful-shutdown 2` matters: without it uvicorn waits for open live streams to
+close before restarting, so `--reload` appears to hang.
 
 ## Architecture / learning roadmap
 - `frontend/`: React single-page application (Vite).
@@ -87,5 +97,8 @@ alembic current                                    # show the database's revisio
 Always read a generated migration before applying it: autogenerate cannot detect
 column renames (it sees a drop + add, which loses data) and needs help with server defaults.
 CI runs `alembic check`, which fails if a model changed without a migration.
+
+Tests use their own database, `package_tracker_test` (created and migrated automatically),
+so running them never touches your dev data.
 
 Next: road-following routes and authentication.
