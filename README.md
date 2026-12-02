@@ -24,6 +24,7 @@ python -m venv .venv
 # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 copy .env.example .env
+alembic upgrade head
 uvicorn app.main:app --reload
 ```
 API: http://localhost:8000 | Swagger: http://localhost:8000/docs
@@ -66,4 +67,17 @@ Legs are straight lines between waypoints, not real roads.
 - `database/`: database initialization SQL.
 - `docker-compose.yml`: reproducible local PostGIS service.
 
-Next: introduce Alembic migrations, road-following routes, and authentication. The current backend creates tables on startup for simplicity and cannot alter existing tables: after a model change, drop the tables (`DROP TABLE locations, packages;`) and restart the backend. Migrations will replace this as the schema evolves.
+## Database migrations (Alembic)
+The schema is managed by Alembic (`backend/migrations/`); the app never creates tables itself.
+Run these from `backend/`:
+```bash
+alembic upgrade head                               # apply all migrations
+alembic revision --autogenerate -m "add weight"    # after changing a model in app/models/
+alembic downgrade -1                               # undo the last migration
+alembic current                                    # show the database's revision
+```
+Always read a generated migration before applying it: autogenerate cannot detect
+column renames (it sees a drop + add, which loses data) and needs help with server defaults.
+CI runs `alembic check`, which fails if a model changed without a migration.
+
+Next: road-following routes and authentication.

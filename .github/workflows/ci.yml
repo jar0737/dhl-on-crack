@@ -52,4 +52,8 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements.txt
       - run: pip install -r requirements.txt
+      - name: Apply migrations
+        run: alembic upgrade head
+      - name: Check models and migrations are in sync
+        run: alembic check
       - run: pytest -v
