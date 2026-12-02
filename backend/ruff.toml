@@ -1,0 +1,21 @@
+# Ruff: linter + formatter for the backend. Run from backend/:
+#   ruff check . --fix   (lint, auto-fix what is safe)
+#   ruff format .        (format)
+target-version = "py312"
+line-length = 110
+
+[lint]
+select = [
+    "E", "W",  # pycodestyle errors / warnings
+    "F",       # pyflakes: unused imports/variables, undefined names
+    "I",       # import sorting
+    "B",       # bugbear: likely bugs
+    "UP",      # pyupgrade: modern Python syntax
+]
+
+[lint.flake8-bugbear]
+# FastAPI dependency injection uses calls in argument defaults by design.
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Path", "fastapi.Body"]
+
+[lint.isort]
+known-first-party = ["app"]

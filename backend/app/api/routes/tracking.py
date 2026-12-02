@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
@@ -55,11 +55,13 @@ def simulate_location(package_id: int, db: Session = Depends(get_db)):
         longitude=lng,
         label=label,
         point=f"SRID=4326;POINT({lng} {lat})",
-        recorded_at=datetime.now(timezone.utc),
+        recorded_at=datetime.now(UTC),
     )
     db.add(location)
     package.status = status
     db.commit()
     db.refresh(location)
     db.refresh(package)
-    return SimulationResult(package=PackageRead.model_validate(package), location=LocationRead.model_validate(location))
+    return SimulationResult(
+        package=PackageRead.model_validate(package), location=LocationRead.model_validate(location)
+    )

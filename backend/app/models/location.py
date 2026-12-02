@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from geoalchemy2 import Geometry
 from sqlalchemy import DateTime, Float, ForeignKey, Integer, String
@@ -19,6 +19,6 @@ class Location(Base):
     label: Mapped[str | None] = mapped_column(String(80), nullable=True)
     point = mapped_column(Geometry(geometry_type="POINT", srid=4326), nullable=True)
     recorded_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True
+        DateTime(timezone=True), default=lambda: datetime.now(UTC), index=True
     )
     package = relationship("Package", back_populates="locations")

@@ -11,6 +11,7 @@ between waypoints) and always stops exactly at a waypoint, so a parcel visibly
 import math
 import random
 from dataclasses import dataclass
+from itertools import pairwise
 
 STEP_KM = 50.0
 # Reported GPS fixes wobble a little around the true position, like a real device.
@@ -110,13 +111,13 @@ def plan_route(origin: str, destination: str) -> list[Waypoint]:
 
 
 def route_length_km(route: list[Waypoint]) -> float:
-    return sum(haversine_km((a.lat, a.lng), (b.lat, b.lng)) for a, b in zip(route, route[1:]))
+    return sum(haversine_km((a.lat, a.lng), (b.lat, b.lng)) for a, b in pairwise(route))
 
 
 def advance(route: list[Waypoint], progress_km: float, step_km: float = STEP_KM) -> Position:
     """Move from progress_km along the route by up to step_km, stopping at the next waypoint."""
     travelled = 0.0
-    for start, end in zip(route, route[1:]):
+    for start, end in pairwise(route):
         leg = haversine_km((start.lat, start.lng), (end.lat, end.lng))
         if progress_km < travelled + leg - 1e-6:
             into_leg = progress_km - travelled

@@ -67,6 +67,14 @@ Legs are straight lines between waypoints, not real roads.
 - `database/`: database initialization SQL.
 - `docker-compose.yml`: reproducible local PostGIS service.
 
+## Linting and formatting (Ruff)
+From `backend/`, before committing:
+```bash
+ruff check . --fix   # lint and auto-fix safe issues
+ruff format .        # format code
+```
+CI fails if either reports a problem. Settings live in `backend/ruff.toml`.
+
 ## Database migrations (Alembic)
 The schema is managed by Alembic (`backend/migrations/`); the app never creates tables itself.
 Run these from `backend/`:
