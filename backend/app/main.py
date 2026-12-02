@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import cities, live, packages, tracking
+from app.api.routes import cities, live, packages, public_tracking, tracking
 from app.core.config import settings
 from app.services.events import broker
 from app.services.simulation_service import simulation_loop
@@ -34,6 +34,7 @@ app.include_router(cities.router, prefix="/api/cities", tags=["cities"])
 app.include_router(packages.router, prefix="/api/packages", tags=["packages"])
 app.include_router(tracking.router, prefix="/api/tracking", tags=["tracking"])
 app.include_router(live.router, prefix="/api", tags=["live"])
+app.include_router(public_tracking.router, prefix="/api/track", tags=["public tracking"])
 
 
 @app.get("/health", tags=["system"])

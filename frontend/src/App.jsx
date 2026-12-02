@@ -1,25 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
+import { API_BASE, errorMessage, STATUS_LABELS } from "./api.js";
 import PackageMap from "./PackageMap.jsx";
-
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
-
-// Turns a FastAPI error response into a readable message.
-async function errorMessage(response) {
-  try {
-    const body = await response.json();
-    if (typeof body.detail === "string") return body.detail;
-    if (Array.isArray(body.detail)) return body.detail.map((d) => d.msg).join(", ");
-  } catch { /* not JSON */ }
-  return `Request failed (${response.status})`;
-}
-
-const STATUS_LABELS = {
-  CREATED: "Created",
-  PICKED_UP: "Picked up",
-  IN_TRANSIT: "In transit",
-  AT_HUB: "At hub",
-  DELIVERED: "Delivered",
-};
+import { Link } from "./router.jsx";
 
 function NewPackageForm({ cities, onCreated }) {
   const [trackingNumber, setTrackingNumber] = useState("");
@@ -216,6 +198,7 @@ export default function App() {
       <header className="topbar">
         <div className="brand-mark">PT</div>
         <div><p className="eyebrow">LOGISTICS DEMO</p><h1>Package Tracker</h1></div>
+        <nav className="topnav"><Link to="/track">Track a package</Link></nav>
         <span className={`status-pill ${connection === "live" ? "online" : ""}`} role="status">
           <span className="status-dot" aria-hidden="true" />{connectionLabel}
         </span>

@@ -35,7 +35,7 @@ cd frontend
 npm install
 npm run dev
 ```
-UI: http://localhost:5173
+UI: http://localhost:5173 (dashboard) and http://localhost:5173/track (public tracking page, e.g. `/track/DEMO-001`)
 
 ## Starter endpoints
 - `GET /health`
@@ -46,6 +46,8 @@ UI: http://localhost:5173
 - `POST /api/tracking/{package_id}/simulate` — records the next GPS fix
 - `GET /api/simulation`, `PUT /api/simulation` `{"running": true}` — auto-simulation state / start / pause
 - `GET /api/events` — live updates as Server-Sent Events (`package`, `location`, `simulation`)
+- `GET /api/track/{tracking_number}` — public tracking view (case-insensitive; no internal ids or descriptions)
+- `GET /api/track/{tracking_number}/events` — live updates for that one package only
 
 Example package:
 ```json
