@@ -59,7 +59,7 @@ export default function PackageMap({ packages, tracks, selectedId, onSelect }) {
         })}
       </MapContainer>
       {withLocations.length === 0 && (
-        <div className="map-overlay">No GPS positions yet. Run <code>POST /api/tracking/&#123;id&#125;/simulate</code> to add some.</div>
+        <div className="map-overlay">No GPS positions yet. Click <strong>Simulate GPS</strong> on a package to add one.</div>
       )}
     </div>
   );
