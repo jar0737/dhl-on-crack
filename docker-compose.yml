@@ -1,0 +1,23 @@
+
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    container_name: package-tracker-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: package_tracker
+      POSTGRES_USER: tracker_user
+      POSTGRES_PASSWORD: tracker_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgis_data:/var/lib/postgresql/data
+      - ./database/init.sql:/docker-entrypoint-initdb.d/001-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tracker_user -d package_tracker"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgis_data:
