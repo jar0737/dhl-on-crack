@@ -12,48 +12,82 @@ from app.core.config import settings
 from app.core.database import SessionLocal
 from app.models.location import Location
 from app.models.package import Package
+from app.models.route_leg import RouteLeg
 from app.schemas.location import LocationRead
 from app.schemas.package import PackageRead, SimulationResult
-from app.services import routing_service
+from app.services import journey_service, road_service
 from app.services.events import Event, broker
 
 logger = logging.getLogger(__name__)
 
 
-def advance_package(db: Session, package: Package) -> Location:
-    """Record the package's next GPS fix: pickup at the origin, then ~50 km steps along its route.
+# Distance a vehicle covers per simulation step. Small steps = precise positions on the road.
+STEP_KM = {"PICKUP_VAN": 8.0, "LINEHAUL_TRUCK": 25.0, "DELIVERY_VAN": 8.0}
 
-    The caller commits. Raises ValueError if the package is already delivered.
+
+def _driving_status(leg: RouteLeg) -> str:
+    return "OUT_FOR_DELIVERY" if leg.vehicle_type == "DELIVERY_VAN" else "IN_TRANSIT"
+
+
+def advance_package(db: Session, package: Package) -> Location:
+    """Move the package one step through its journey and record a GPS fix. The caller commits.
+
+    Pickup -> drive the leg's road in small steps -> at a sorting centre: arrived, sorted,
+    loaded onto the next vehicle, departed -> drive ... -> delivered.
+    Raises ValueError if the package is already delivered.
     """
     if package.status == "DELIVERED":
         raise ValueError("Package already delivered")
 
-    route = routing_service.plan_route(package.origin, package.destination)
-    if package.status == "CREATED":
-        start = route[0]
-        lat, lng, label, status = start.lat, start.lng, start.name, "PICKED_UP"
-    else:
-        pos = routing_service.advance(route, package.route_progress_km)
-        package.route_progress_km = pos.progress_km
-        label = pos.at_waypoint.name if pos.at_waypoint else None
-        if pos.at_waypoint is route[-1]:
-            lat, lng, status = pos.lat, pos.lng, "DELIVERED"
-        elif pos.at_waypoint and pos.at_waypoint.is_hub:
-            lat, lng, status = pos.lat, pos.lng, "AT_HUB"
-        else:
-            lat, lng = routing_service.with_gps_noise(pos.lat, pos.lng)
-            status = "IN_TRANSIT"
+    legs = journey_service.plan_journey(db, package)
+    leg = legs[package.current_leg]
+    path = journey_service.leg_path(leg)
+    hub = path[-1]  # where the current leg ends
+    label = None
 
+    if package.status == "CREATED":
+        (lat, lng), kind, label = path[0], "PICKED_UP", package.origin
+        package.status, package.stage = "PICKED_UP", "DRIVING"
+    elif package.stage == "DRIVING":
+        package.leg_progress_km = min(package.leg_progress_km + STEP_KM[leg.vehicle_type], leg.length_km)
+        if package.leg_progress_km >= leg.length_km - 1e-6:
+            (lat, lng), label = hub, leg.to_name
+            if leg.seq == len(legs) - 1:
+                kind, package.status, package.stage = "DELIVERED", "DELIVERED", "DONE"
+            else:
+                kind, package.status, package.stage = "ARRIVED_FACILITY", "AT_HUB", "ARRIVED"
+        else:
+            lat, lng = road_service.point_along(path, package.leg_progress_km)
+            kind = package.status = _driving_status(leg)
+    elif package.stage == "ARRIVED":
+        (lat, lng), label, kind = hub, leg.to_name, "SORTED"
+        package.stage = "SORTED"
+    elif package.stage == "SORTED":
+        (lat, lng), label, kind = hub, leg.to_name, "LOADED"
+        package.current_leg += 1
+        package.leg_progress_km = 0.0
+        leg = legs[package.current_leg]  # the vehicle it was just loaded onto
+        package.stage = "LOADED"
+    else:  # LOADED
+        (lat, lng), label, kind = path[0], leg.from_name, "DEPARTED"
+        package.stage = "DRIVING"
+        package.status = _driving_status(leg)
+
+    package.route_progress_km = (
+        sum(done.length_km for done in legs[: package.current_leg]) + package.leg_progress_km
+    )
     location = Location(
         package_id=package.id,
         latitude=lat,
         longitude=lng,
         label=label,
+        kind=kind,
+        leg_seq=leg.seq,
+        vehicle_id=leg.vehicle_id,
         point=f"SRID=4326;POINT({lng} {lat})",
         recorded_at=datetime.now(UTC),
     )
     db.add(location)
-    package.status = status
     return location
 
 

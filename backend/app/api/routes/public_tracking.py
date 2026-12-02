@@ -7,8 +7,9 @@ from sqlalchemy.orm import Session
 
 from app.core.database import SessionLocal, get_db
 from app.models.package import Package
+from app.schemas.package import LegGeometry
 from app.schemas.tracking import PublicTracking
-from app.services import tracking_service
+from app.services import journey_service, tracking_service
 from app.services.events import broker
 
 router = APIRouter()
@@ -21,6 +22,15 @@ def track(tracking_number: str, db: Session = Depends(get_db)):
     if package is None:
         raise HTTPException(status_code=404, detail="No package with this tracking number")
     return tracking_service.to_public(package)
+
+
+@router.get("/{tracking_number}/route", response_model=list[LegGeometry])
+def track_route(tracking_number: str, db: Session = Depends(get_db)):
+    """The roads the package drives (empty for packages created before road journeys)."""
+    package = tracking_service.find_package(db, tracking_number)
+    if package is None:
+        raise HTTPException(status_code=404, detail="No package with this tracking number")
+    return journey_service.legs_with_geometry(db, package.id)
 
 
 def _package_id(tracking_number: str, db: Session = Depends(get_db)) -> int:

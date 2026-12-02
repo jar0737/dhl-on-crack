@@ -2,10 +2,8 @@ import asyncio
 import uuid
 
 import pytest
-from fastapi.testclient import TestClient
 
 from app.core.database import SessionLocal
-from app.main import app
 from app.models.package import Package
 from app.services import simulation_service
 from app.services.events import Event, EventBroker
@@ -36,7 +34,7 @@ def test_tick_moves_every_undelivered_package(packages):
 
 
 def test_tick_skips_delivered_packages(packages):
-    for _ in range(30):  # Köln -> Bonn is short; Kiel -> München is not
+    for _ in range(40):  # Köln -> Bonn is short; Kiel -> München is not
         simulation_service.run_tick()
     with SessionLocal() as db:
         short = db.get(Package, packages[0])
@@ -47,11 +45,10 @@ def test_tick_skips_delivered_packages(packages):
         assert len(db.get(Package, packages[0]).locations) == location_count
 
 
-def test_simulation_can_be_started_and_paused():
-    with TestClient(app) as client:
-        assert client.get("/api/simulation").json()["running"] is False
-        assert client.put("/api/simulation", json={"running": True}).json()["running"] is True
-        assert client.put("/api/simulation", json={"running": False}).json()["running"] is False
+def test_simulation_can_be_started_and_paused(auth_client):
+    assert auth_client.get("/api/simulation").json()["running"] is False
+    assert auth_client.put("/api/simulation", json={"running": True}).json()["running"] is True
+    assert auth_client.put("/api/simulation", json={"running": False}).json()["running"] is False
 
 
 def test_broker_delivers_to_every_subscriber_from_any_thread():

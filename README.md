@@ -25,6 +25,7 @@ python -m venv .venv
 pip install -r requirements.txt
 copy .env.example .env
 alembic upgrade head
+python -m app.cli create-user <your-name>   # first time only: a dashboard account
 uvicorn app.main:app --reload --timeout-graceful-shutdown 2
 ```
 API: http://localhost:8000 | Swagger: http://localhost:8000/docs
@@ -35,10 +36,25 @@ cd frontend
 npm install
 npm run dev
 ```
-UI: http://localhost:5173 (dashboard) and http://localhost:5173/track (public tracking page, e.g. `/track/DEMO-001`)
+UI: http://localhost:5173 (staff dashboard, sign-in required) and http://localhost:5173/track (public tracking page, e.g. `/track/DEMO-001`)
 
-## Starter endpoints
+## Accounts
+The dashboard and its API need a signed-in staff account; the public tracking page does not.
+From `backend/`:
+```bash
+python -m app.cli create-user alice     # asks for a password (min. 10 characters)
+python -m app.cli set-password alice    # also signs alice out everywhere
+python -m app.cli list-users
+```
+Passwords are hashed with Argon2. Sign-in sets an HttpOnly, SameSite=Lax session cookie;
+only a SHA-256 hash of the session token is stored. Five failed sign-ins lock a username for
+15 minutes. Behind HTTPS, set `SESSION_COOKIE_SECURE=true`.
+
+## Endpoints
+Public:
 - `GET /health`
+- `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`
+Staff only (session cookie):
 - `GET /api/cities` — German cities a package can be sent between
 - `GET /api/packages` — includes each package's planned route and progress
 - `POST /api/packages`
@@ -46,7 +62,11 @@ UI: http://localhost:5173 (dashboard) and http://localhost:5173/track (public tr
 - `POST /api/tracking/{package_id}/simulate` — records the next GPS fix
 - `GET /api/simulation`, `PUT /api/simulation` `{"running": true}` — auto-simulation state / start / pause
 - `GET /api/events` — live updates as Server-Sent Events (`package`, `location`, `simulation`)
-- `GET /api/track/{tracking_number}` — public tracking view (case-insensitive; no internal ids or descriptions)
+- `GET /api/packages/{id}/route` — the roads of each leg as coordinates
+
+Public tracking:
+- `GET /api/track/{tracking_number}` — tracking view (case-insensitive; no internal ids or descriptions)
+- `GET /api/track/{tracking_number}/route` — the roads of each leg
 - `GET /api/track/{tracking_number}/events` — live updates for that one package only
 
 Example package:
@@ -56,13 +76,27 @@ Example package:
 
 ## Route simulation
 Packages travel hub-and-spoke: origin city → nearest sorting hub → hub nearest the
-destination → destination city (`backend/app/services/routing_service.py`).
-Each simulate call moves the package up to 50 km along that path and stops exactly at
-every hub. Status goes `CREATED → PICKED_UP → IN_TRANSIT / AT_HUB → DELIVERED`.
-Legs are straight lines between waypoints, not real roads.
+destination → destination city (`backend/app/services/routing_service.py`). When a package is
+created, `journey_service.py` splits that into vehicle legs:
+
+| Leg | Vehicle | Step per tick |
+|---|---|---|
+| origin → first hub | pickup van (e.g. `KI-PT 122`) | 8 km |
+| hub → hub | linehaul truck (e.g. `HH-PT 6385`) | 25 km |
+| last hub → destination | delivery van (e.g. `M-PT 247`) | 8 km |
+
+Each leg's real road comes from the [OSRM](https://project-osrm.org) public demo server and is
+stored in PostGIS (`route_legs.geometry`, a LINESTRING). Roads between the same two places are
+fetched once and reused. Without OSRM (`OSRM_BASE_URL=""`, or the server is unreachable) a leg
+falls back to a straight line. The demo server is for light use only; run your own OSRM for
+anything bigger.
+
+Every GPS fix lies exactly on the road. At each sorting centre a package goes through
+Arrived → Sorted → Loaded onto the next vehicle → Departed, one step per tick. Statuses:
+`CREATED → PICKED_UP → IN_TRANSIT ⇄ AT_HUB → OUT_FOR_DELIVERY → DELIVERED`.
 
 **Auto-simulation:** "Start auto-simulation" in the UI moves every undelivered package one
-step every 2 seconds (`SIMULATION_INTERVAL_SECONDS`; set `SIMULATION_AUTOSTART=true` to start it
+step every second (`SIMULATION_INTERVAL_SECONDS`; set `SIMULATION_AUTOSTART=true` to start it
 with the server). Every change is pushed to all open browser tabs over `/api/events`, so the
 map updates live. The broker is in-process: run a single uvicorn worker.
 

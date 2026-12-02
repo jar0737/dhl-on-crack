@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { API_BASE, errorMessage, STATUS_LABELS } from "./api.js";
+import { API_BASE, apiFetch, errorMessage, journeyLine, jsonBody, STATUS_LABELS } from "./api.js";
 import PackageMap from "./PackageMap.jsx";
 import { Link } from "./router.jsx";
 
@@ -16,16 +16,12 @@ function NewPackageForm({ cities, onCreated }) {
     setSaving(true);
     setError("");
     try {
-      const response = await fetch(`${API_BASE}/api/packages`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          tracking_number: trackingNumber.trim(),
-          description: description.trim() || null,
-          origin,
-          destination,
-        }),
-      });
+      const response = await apiFetch("/api/packages", jsonBody("POST", {
+        tracking_number: trackingNumber.trim(),
+        description: description.trim() || null,
+        origin,
+        destination,
+      }));
       if (!response.ok) throw new Error(await errorMessage(response));
       onCreated(await response.json());
       setTrackingNumber("");
@@ -69,14 +65,14 @@ function NewPackageForm({ cities, onCreated }) {
         </select>
       </label>
       <button type="submit" className="btn-primary" disabled={saving}>
-        {saving ? "Adding…" : "Add package"}
+        {saving ? "Planning route…" : "Add package"}
       </button>
       {error && <p className="form-error" role="alert">{error}</p>}
     </form>
   );
 }
 
-export default function App() {
+export default function App({ user, onSignOut }) {
   const [connection, setConnection] = useState("connecting"); // connecting | live | offline
   const [packages, setPackages] = useState([]);
   const [tracks, setTracks] = useState({});
@@ -86,6 +82,8 @@ export default function App() {
   const [cities, setCities] = useState([]);
   const [simulation, setSimulation] = useState({ running: false, interval_seconds: 2 });
   const [togglingSimulation, setTogglingSimulation] = useState(false);
+  const [routes, setRoutes] = useState({}); // package id -> road legs with coordinates
+  const [follow, setFollow] = useState(false);
 
   // Add a new package or replace an existing one with fresher data.
   const upsertPackage = useCallback((pkg) => {
@@ -106,11 +104,11 @@ export default function App() {
   // Full snapshot: used on first load and after every reconnect, to catch up on missed events.
   const loadAll = useCallback(async () => {
     try {
-      const response = await fetch(`${API_BASE}/api/packages`);
+      const response = await apiFetch("/api/packages");
       if (!response.ok) throw new Error("Could not load packages");
       const items = await response.json();
       const entries = await Promise.all(items.map((item) =>
-        fetch(`${API_BASE}/api/tracking/${item.id}/locations`)
+        apiFetch(`/api/tracking/${item.id}/locations`)
           .then((r) => (r.ok ? r.json() : []))
           .then((locations) => [item.id, locations])
           .catch(() => [item.id, []])
@@ -123,18 +121,23 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    fetch(`${API_BASE}/api/cities`)
+    apiFetch("/api/cities")
       .then((response) => (response.ok ? response.json() : []))
       .then(setCities)
       .catch(() => setCities([]));
 
     // Live updates via Server-Sent Events. EventSource reconnects by itself after an error.
-    const source = new EventSource(`${API_BASE}/api/events`);
+    // withCredentials: send the session cookie to the API (a different port = cross-origin).
+    const source = new EventSource(`${API_BASE}/api/events`, { withCredentials: true });
     source.onopen = () => {
       setConnection("live");
       loadAll();
     };
-    source.onerror = () => setConnection("offline");
+    source.onerror = () => {
+      setConnection("offline");
+      // A rejected stream (e.g. signed out elsewhere) is not retried by the browser: check why.
+      if (source.readyState === EventSource.CLOSED) apiFetch("/api/auth/me");
+    };
     source.addEventListener("simulation", (e) => setSimulation(JSON.parse(e.data)));
     source.addEventListener("package", (e) => {
       const pkg = JSON.parse(e.data);
@@ -159,7 +162,7 @@ export default function App() {
     setSimulatingId(pkg.id);
     setSimulateError("");
     try {
-      const response = await fetch(`${API_BASE}/api/tracking/${pkg.id}/simulate`, { method: "POST" });
+      const response = await apiFetch(`/api/tracking/${pkg.id}/simulate`, { method: "POST" });
       if (!response.ok) throw new Error(await errorMessage(response));
       const { package: updated, location } = await response.json();
       upsertPackage(updated);
@@ -176,11 +179,7 @@ export default function App() {
     setTogglingSimulation(true);
     setSimulateError("");
     try {
-      const response = await fetch(`${API_BASE}/api/simulation`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ running: !simulation.running }),
-      });
+      const response = await apiFetch("/api/simulation", jsonBody("PUT", { running: !simulation.running }));
       if (!response.ok) throw new Error(await errorMessage(response));
       setSimulation(await response.json());
     } catch (err) {
@@ -190,6 +189,15 @@ export default function App() {
     }
   }
 
+  // Load the selected package's roads once (they never change).
+  useEffect(() => {
+    if (!selectedId || routes[selectedId]) return;
+    apiFetch(`/api/packages/${selectedId}/route`)
+      .then((response) => (response.ok ? response.json() : []))
+      .then((legs) => setRoutes((current) => ({ ...current, [selectedId]: legs })))
+      .catch(() => {});
+  }, [selectedId, routes]);
+
   const activeCount = packages.filter((p) => p.status !== "DELIVERED").length;
   const connectionLabel = { connecting: "Connecting…", live: "Live", offline: "Offline · reconnecting" }[connection];
 
@@ -198,7 +206,11 @@ export default function App() {
       <header className="topbar">
         <div className="brand-mark">PT</div>
         <div><p className="eyebrow">LOGISTICS DEMO</p><h1>Package Tracker</h1></div>
-        <nav className="topnav"><Link to="/track">Track a package</Link></nav>
+        <nav className="topnav">
+          <Link to="/track">Track a package</Link>
+          <span className="user-chip" title="Signed in">{user.username}</span>
+          <button type="button" className="link-button" onClick={onSignOut}>Sign out</button>
+        </nav>
         <span className={`status-pill ${connection === "live" ? "online" : ""}`} role="status">
           <span className="status-dot" aria-hidden="true" />{connectionLabel}
         </span>
@@ -233,6 +245,7 @@ export default function App() {
                     <div className="package-info">
                       <strong>{item.tracking_number}</strong>
                       <p>{item.origin} → {item.destination}{item.description ? ` · ${item.description}` : ""}</p>
+                      <p className="journey-line">{journeyLine(item)}</p>
                       <div className="progress" title={`${Math.round(item.route_progress_km)} of ${Math.round(item.route_length_km)} km`}>
                         <div className="progress-bar" style={{ width: `${percent}%` }} />
                       </div>
@@ -266,7 +279,14 @@ export default function App() {
             </button>
           </div>
         </div>
-        <PackageMap packages={packages} tracks={tracks} selectedId={selectedId} onSelect={setSelectedId} />
+        {selectedId && (
+          <label className="follow-toggle">
+            <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} />
+            Follow vehicle
+          </label>
+        )}
+        <PackageMap packages={packages} tracks={tracks} selectedId={selectedId} onSelect={setSelectedId}
+          routeLegs={selectedId ? routes[selectedId] : null} follow={follow && Boolean(selectedId)} />
       </section>
     </main>
   );

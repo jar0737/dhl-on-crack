@@ -17,6 +17,11 @@ class Location(Base):
     latitude: Mapped[float] = mapped_column(Float, nullable=False)
     # Name of the hub or city when the fix was taken exactly there, e.g. "Hub Frankfurt".
     label: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    # What happened: PICKED_UP, IN_TRANSIT, OUT_FOR_DELIVERY, ARRIVED_FACILITY, SORTED, LOADED,
+    # DEPARTED or DELIVERED. NULL for fixes recorded before handling events existed.
+    kind: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    leg_seq: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    vehicle_id: Mapped[str | None] = mapped_column(String(20), nullable=True)
     point = mapped_column(Geometry(geometry_type="POINT", srid=4326), nullable=True)
     recorded_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC), index=True

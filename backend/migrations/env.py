@@ -4,9 +4,9 @@ from alembic import context
 from geoalchemy2 import alembic_helpers
 from sqlalchemy import engine_from_config, pool
 
+import app.models  # noqa: F401 - registers every model on Base.metadata
 from app.core.config import settings
 from app.core.database import Base
-from app.models import location, package  # noqa: F401 - register models on Base.metadata
 
 config = context.config
 # Same connection string the app uses (.env / DATABASE_URL), so there is one source of truth.

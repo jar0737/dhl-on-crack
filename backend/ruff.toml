@@ -19,3 +19,7 @@ extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Path", "f
 
 [lint.isort]
 known-first-party = ["app"]
+
+[lint.per-file-ignores]
+# Alembic writes long one-line operations; keep them as generated.
+"migrations/versions/*" = ["E501"]

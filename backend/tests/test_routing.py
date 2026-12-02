@@ -1,6 +1,6 @@
 import pytest
 
-from app.services.routing_service import CITIES, HUBS, advance, haversine_km, plan_route, route_length_km
+from app.services.routing_service import CITIES, HUBS, haversine_km, plan_route
 
 
 def test_haversine_berlin_munich_is_about_500_km():
@@ -21,22 +21,6 @@ def test_route_with_shared_hub_has_single_hub():
 def test_invalid_routes_are_rejected(origin, destination):
     with pytest.raises(ValueError):
         plan_route(origin, destination)
-
-
-def test_advance_stops_at_every_waypoint_and_reaches_destination():
-    route = plan_route("Rostock", "München")
-    progress, stops = 0.0, []
-    for _ in range(100):
-        pos = advance(route, progress)
-        assert pos.progress_km > progress  # always moves forward
-        assert pos.progress_km - progress <= 50.0 + 1e-6
-        progress = pos.progress_km
-        if pos.at_waypoint:
-            stops.append(pos.at_waypoint.name)
-        if pos.at_waypoint is route[-1]:
-            break
-    assert stops == [w.name for w in route[1:]]
-    assert progress == pytest.approx(route_length_km(route))
 
 
 def test_all_hubs_are_in_germany():

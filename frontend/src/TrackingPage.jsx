@@ -8,8 +8,19 @@ const STATUS_HEADLINES = {
   PICKED_UP: "Picked up",
   IN_TRANSIT: "On its way",
   AT_HUB: "At a sorting centre",
+  OUT_FOR_DELIVERY: "Out for delivery",
   DELIVERED: "Delivered",
 };
+
+// The public API doesn't expose internal stage fields; work out what the map needs from events.
+function publicStage(tracking, legs) {
+  if (tracking.status === "DELIVERED") return { stage: "DONE", current_leg: (legs?.length ?? 1) - 1 };
+  const last = [...tracking.events].reverse().find((e) => e.vehicle);
+  const legIndex = Math.max(0, legs?.findIndex((leg) => last && last.vehicle.endsWith(leg.vehicle_id)) ?? 0);
+  const kind = tracking.events.at(-1)?.kind;
+  const stage = { ARRIVED_FACILITY: "ARRIVED", SORTED: "SORTED", LOADED: "LOADED" }[kind] ?? "DRIVING";
+  return { stage, current_leg: legIndex };
+}
 
 const sameSpot = (a, b) => Math.abs(a.latitude - b.latitude) < 1e-6 && Math.abs(a.longitude - b.longitude) < 1e-6;
 const formatTime = (iso) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -49,11 +60,12 @@ function RouteSteps({ tracking }) {
   );
 }
 
-function TrackingResult({ tracking, live }) {
+function TrackingResult({ tracking, live, routeLegs }) {
+  const [follow, setFollow] = useState(false);
   const percent = Math.min(100, Math.round((tracking.route_progress_km / tracking.route_length_km) * 100));
   const latest = tracking.events.at(-1);
   // Shape the public data like dashboard data so the shared map component can draw it.
-  const pkg = { ...tracking, id: tracking.tracking_number };
+  const pkg = { ...tracking, id: tracking.tracking_number, ...publicStage(tracking, routeLegs) };
   const track = tracking.events.map((e, i) => ({ ...e, id: i, label: e.message }));
 
   return (
@@ -71,6 +83,19 @@ function TrackingResult({ tracking, live }) {
         <p className={`track-status status-text-${tracking.status.toLowerCase()}`}>{STATUS_HEADLINES[tracking.status] ?? tracking.status}</p>
         <p className="track-route">{tracking.origin} → {tracking.destination}</p>
         {latest && <p className="track-latest">{latest.message} · {formatTime(latest.recorded_at)}</p>}
+        {(tracking.current_vehicle || tracking.next_stop) && (
+          <dl className="track-facts">
+            {tracking.current_vehicle && (
+              <div><dt>Vehicle</dt><dd>{tracking.current_vehicle.replace(/^./, (c) => c.toUpperCase())}</dd></div>
+            )}
+            {tracking.next_stop && (
+              <div><dt>Next stop</dt><dd>{tracking.next_stop.replace(/^./, (c) => c.toUpperCase())}</dd></div>
+            )}
+            {tracking.km_to_next_stop != null && (
+              <div><dt>Distance</dt><dd>{Math.round(tracking.km_to_next_stop)} km by road</dd></div>
+            )}
+          </dl>
+        )}
         <div className="progress progress-lg" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}
           aria-label="Journey progress">
           <div className="progress-bar" style={{ width: `${percent}%` }} />
@@ -92,6 +117,7 @@ function TrackingResult({ tracking, live }) {
                   <span className="timeline-dot" aria-hidden="true" />
                   <div>
                     <p className="timeline-message">{e.message}</p>
+                    {e.vehicle && e.kind !== "LOADED" && <p className="timeline-vehicle">{e.vehicle}</p>}
                     <p className="timeline-time">{formatTime(e.recorded_at)}</p>
                   </div>
                 </li>
@@ -102,7 +128,14 @@ function TrackingResult({ tracking, live }) {
         <section className="panel">
           <p className="eyebrow">ROUTE</p>
           <h2 className="section-title">Where it is now</h2>
-          <PackageMap packages={[pkg]} tracks={{ [pkg.id]: track }} selectedId={pkg.id} onSelect={() => {}} />
+          {tracking.status !== "DELIVERED" && tracking.events.length > 0 && (
+            <label className="follow-toggle">
+              <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} />
+              Follow vehicle
+            </label>
+          )}
+          <PackageMap packages={[pkg]} tracks={{ [pkg.id]: track }} selectedId={pkg.id} onSelect={() => {}}
+            routeLegs={routeLegs} follow={follow && tracking.status !== "DELIVERED"} />
         </section>
       </div>
     </>
@@ -112,6 +145,7 @@ function TrackingResult({ tracking, live }) {
 export default function TrackingPage({ trackingNumber }) {
   const [state, setState] = useState({ phase: trackingNumber ? "loading" : "idle" });
   const [live, setLive] = useState(false);
+  const [routeLegs, setRouteLegs] = useState(null);
 
   useEffect(() => {
     if (!trackingNumber) {
@@ -130,6 +164,10 @@ export default function TrackingPage({ trackingNumber }) {
         if (!response.ok) throw new Error();
         setState({ phase: "found", tracking: await response.json() });
         if (cancelled) return;
+        fetch(`${API_BASE}/api/track/${encoded}/route`)
+          .then((r) => (r.ok ? r.json() : []))
+          .then((legs) => !cancelled && setRouteLegs(legs))
+          .catch(() => {});
         // Only this package's updates are streamed to the public page.
         source = new EventSource(`${API_BASE}/api/track/${encoded}/events`);
         source.onopen = () => setLive(true);
@@ -141,6 +179,7 @@ export default function TrackingPage({ trackingNumber }) {
     return () => {
       cancelled = true;
       source?.close();
+      setRouteLegs(null);
       setLive(false);
     };
   }, [trackingNumber]);
@@ -178,7 +217,7 @@ export default function TrackingPage({ trackingNumber }) {
           <p>We couldn’t reach the tracking service. Try again in a moment.</p>
         </section>
       )}
-      {state.phase === "found" && <TrackingResult tracking={state.tracking} live={live} />}
+      {state.phase === "found" && <TrackingResult tracking={state.tracking} live={live} routeLegs={routeLegs} />}
     </main>
   );
 }

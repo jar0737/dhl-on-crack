@@ -3,19 +3,14 @@
 A parcel travels hub-and-spoke style:
     origin city -> nearest sorting hub -> hub nearest the destination -> destination city
 
-Each simulation step moves the parcel up to STEP_KM along that path (straight lines
-between waypoints) and always stops exactly at a waypoint, so a parcel visibly
-"arrives" at each hub before moving on.
+This module only decides the stops. journey_service turns them into vehicle legs on real
+roads, and simulation_service moves packages along them.
 """
 
 import math
-import random
 from dataclasses import dataclass
 from itertools import pairwise
 
-STEP_KM = 50.0
-# Reported GPS fixes wobble a little around the true position, like a real device.
-GPS_JITTER_KM = 0.8
 EARTH_RADIUS_KM = 6371.0
 
 # (latitude, longitude)
@@ -76,14 +71,6 @@ class Waypoint:
     is_hub: bool = False
 
 
-@dataclass(frozen=True)
-class Position:
-    lat: float
-    lng: float
-    progress_km: float
-    at_waypoint: Waypoint | None  # set when the step ended exactly on a waypoint
-
-
 def haversine_km(a: tuple[float, float], b: tuple[float, float]) -> float:
     lat1, lng1, lat2, lng2 = map(math.radians, (*a, *b))
     h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lng2 - lng1) / 2) ** 2
@@ -112,30 +99,3 @@ def plan_route(origin: str, destination: str) -> list[Waypoint]:
 
 def route_length_km(route: list[Waypoint]) -> float:
     return sum(haversine_km((a.lat, a.lng), (b.lat, b.lng)) for a, b in pairwise(route))
-
-
-def advance(route: list[Waypoint], progress_km: float, step_km: float = STEP_KM) -> Position:
-    """Move from progress_km along the route by up to step_km, stopping at the next waypoint."""
-    travelled = 0.0
-    for start, end in pairwise(route):
-        leg = haversine_km((start.lat, start.lng), (end.lat, end.lng))
-        if progress_km < travelled + leg - 1e-6:
-            into_leg = progress_km - travelled
-            if into_leg + step_km >= leg:
-                return Position(end.lat, end.lng, travelled + leg, end)
-            f = (into_leg + step_km) / leg
-            return Position(
-                start.lat + (end.lat - start.lat) * f,
-                start.lng + (end.lng - start.lng) * f,
-                progress_km + step_km,
-                None,
-            )
-        travelled += leg
-    last = route[-1]
-    return Position(last.lat, last.lng, travelled, last)
-
-
-def with_gps_noise(lat: float, lng: float) -> tuple[float, float]:
-    d_lat = random.uniform(-GPS_JITTER_KM, GPS_JITTER_KM) / 111.0
-    d_lng = random.uniform(-GPS_JITTER_KM, GPS_JITTER_KM) / (111.0 * math.cos(math.radians(lat)))
-    return lat + d_lat, lng + d_lng

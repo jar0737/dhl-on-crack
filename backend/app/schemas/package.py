@@ -29,6 +29,21 @@ class Waypoint(BaseModel):
     is_hub: bool
 
 
+class LegRead(BaseModel):
+    seq: int
+    from_name: str
+    to_name: str
+    vehicle_type: str
+    vehicle_id: str
+    length_km: float
+    source: str  # "osrm" = real roads, "straight" = fallback
+    model_config = ConfigDict(from_attributes=True)
+
+
+class LegGeometry(LegRead):
+    coordinates: list[tuple[float, float]]  # [lat, lng] along the road
+
+
 class PackageRead(BaseModel):
     id: int
     tracking_number: str
@@ -36,7 +51,11 @@ class PackageRead(BaseModel):
     origin: str
     destination: str
     status: str
+    stage: str
+    current_leg: int
+    leg_progress_km: float
     route_progress_km: float
+    legs: list[LegRead]
     created_at: datetime
     model_config = ConfigDict(from_attributes=True)
 
@@ -51,6 +70,8 @@ class PackageRead(BaseModel):
     @computed_field
     @property
     def route_length_km(self) -> float:
+        if self.legs:  # real road distance
+            return round(sum(leg.length_km for leg in self.legs), 1)
         return round(route_length_km(plan_route(self.origin, self.destination)), 1)
 
 
